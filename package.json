@@ -1,0 +1,16 @@
+{
+  "name": "niftylens",
+  "private": true,
+  "packageManager": "pnpm@10.18.0",
+  "scripts": {
+    "dev": "pnpm --filter web dev",
+    "dev:api": "cd apps/api && uv run uvicorn app.main:app --reload --port 8000",
+    "build": "pnpm --filter web build",
+    "lint": "pnpm --filter web lint",
+    "typecheck": "pnpm --filter web typecheck",
+    "db:up": "docker compose up -d postgres",
+    "db:migrate": "pnpm --filter web prisma:migrate",
+    "db:deploy": "pnpm --filter web prisma:deploy",
+    "test:api": "cd apps/api && uv run pytest -q"
+  }
+}
