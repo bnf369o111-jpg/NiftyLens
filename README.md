@@ -89,3 +89,39 @@ The web app proxies `/api/market/*` to `/api/v1/*`, so the browser uses one orig
 - **Gating**: `<ProGate feature=…>` blurs and locks UI; the API returns `403 {code: "PRO_REQUIRED"}`.
   Free users get the chain capped to ATM ± 5 with Greeks hidden; `/pcr-history` is Pro-only.
 - To make someone admin: `UPDATE users SET tier = 'ADMIN' WHERE email = '…';`
+
+## Quant engine (Step 3)
+
+All in `apps/api/app/quant`, vectorised with numpy/scipy:
+
+- **`bsm.py`**: Black-Scholes-Merton with continuous dividend yield `q` (all NSE/BSE options are
+  European). Greeks: delta, gamma, theta (₹ per calendar day), vega and rho (₹ per 1 point).
+  Expired or zero-vol inputs fall back to the sigma -> 0 limit instead of returning NaN.
+- **`iv.py`**: implied vol from LTP. Newton-Raphson from a Manaster-Koehler / Brenner-Subrahmanyam
+  start, solved on the OTM side via put-call parity, with a Brent fallback. Premiums outside
+  no-arbitrage bounds return no IV.
+- **`payoff.py`**: multi-leg analytics in ₹ for the whole position: expiry curve, target-date (T+0)
+  curve, max profit / loss (exact for one expiry; flagged approximate for calendars), breakevens,
+  reward:risk, Probability of Profit (risk-neutral lognormal at the nearest expiry, using ATM IV),
+  and net Greeks.
+- **`strategies.py`**: templates (straddle, strangle, iron condor, iron butterfly, bull call /
+  bear put spreads, 1x2 ratio spreads, calendars) placed on the live strike ladder.
+
+Risk-free rate defaults to 10% (`RISK_FREE_RATE=0.10`); requests may override it.
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/v1/quant/bsm` | batch premium + Greeks |
+| POST | `/api/v1/quant/iv` | batch IV from premiums |
+| GET | `/api/v1/strategy/templates` | available templates |
+| POST | `/api/v1/strategy/template` | template -> legs at live strikes and LTPs |
+| POST | `/api/v1/strategy/analyze` | payoff curves, metrics, net and leg Greeks, What-If |
+
+Wire units follow the chain: IV, rates and yields in percent, premiums ₹ per unit, P&L and Greeks
+in ₹ for the position. Unlimited profit/loss is `null` with `max_*_unlimited: true`.
+Free plan: `analyze` accepts up to 2 legs and no `what_if`; otherwise `403 PRO_REQUIRED`
+(`unlimitedLegs` / `whatIfSliders`).
+
+Tests: `cd apps/api && uv run pytest` (textbook reference values from Hull and Haug,
+put-call parity, finite-difference Greeks, IV round trips, closed-form strategy results, POP vs
+Monte Carlo).
