@@ -22,11 +22,12 @@ export interface OptionQuote {
   oi: number;
   oi_change: number;
   iv: number;
-  delta: number;
-  gamma: number;
-  theta: number;
-  vega: number;
-  rho: number;
+  /** Greeks are null when hidden by tier gating (Free plan). */
+  delta: number | null;
+  gamma: number | null;
+  theta: number | null;
+  vega: number | null;
+  rho: number | null;
   moneyness: Moneyness;
 }
 
@@ -57,4 +58,6 @@ export interface OptionChain {
   timestamp: string;
   total_strikes: number;
   rows: ChainRow[];
+  /** What the API's tier gating did to this response. */
+  access?: { tier: string; strikes_each_side_cap: number | null; greeks_hidden: boolean } | null;
 }

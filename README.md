@@ -72,3 +72,20 @@ Contract rules (`instruments.py`, `calendar.py`):
 | WS | `/api/v1/ws/chain/{symbol}?expiry=&strikes=` | chain pushed every tick |
 
 The web app proxies `/api/market/*` to `/api/v1/*`, so the browser uses one origin.
+
+## Auth, plans and billing (Step 2)
+
+- **Auth.js v5** (`apps/web/src/auth.ts`): email + password (bcrypt, cost 12) with email verification and
+  password reset, plus Google / GitHub / Apple / X when their `AUTH_<PROVIDER>_ID/SECRET` are set.
+  Without `SMTP_HOST`, verification and reset emails are printed to the web server console.
+- **Shared session**: the Auth.js cookie is an HS256 JWT signed with `AUTH_SECRET`, carrying
+  `sub`, `email`, `tier` (`FREE | PRO_MONTHLY | PRO_ANNUAL | ADMIN`) and `tierExp`. FastAPI verifies it
+  from the forwarded cookie or `Authorization: Bearer` (`apps/api/app/core/security.py`).
+  **`AUTH_SECRET` must be the same in both apps.**
+- **Plans** live in `apps/web/src/lib/plans.ts` (mirrored in `apps/api/app/core/entitlements.py`).
+- **Billing**: `PAYMENTS_MODE=mock` (default) gives a working checkout with no keys; `razorpay` uses
+  Razorpay Subscriptions (UPI Autopay + cards). Webhook URL: `<APP_URL>/api/billing/webhook`.
+  In mock mode, /account has buttons to fire `subscription.charged / pending / halted / cancelled`.
+- **Gating**: `<ProGate feature=…>` blurs and locks UI; the API returns `403 {code: "PRO_REQUIRED"}`.
+  Free users get the chain capped to ATM ± 5 with Greeks hidden; `/pcr-history` is Pro-only.
+- To make someone admin: `UPDATE users SET tier = 'ADMIN' WHERE email = '…';`

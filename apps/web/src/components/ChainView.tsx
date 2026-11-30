@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { fmtExpiry, fmtInt, fmtLakh, fmtPct, fmtPrice } from "@/lib/format";
 import type { Instrument, OptionChain, OptionQuote } from "@/lib/types";
 import { useMarketStore } from "@/store/market";
+import { useUpgradeModal } from "@/store/upgrade";
 
 const POLL_MS = 1000;
 
@@ -18,6 +19,10 @@ function Stat({ label, value, tone }: { label: string; value: string; tone?: "up
   );
 }
 
+// Free plan: the API returns null Greeks; show a muted placeholder instead.
+const LOCKED = "text-muted/50";
+const greek = (v: number | null, digits: number) => (v === null ? "··" : v.toFixed(digits));
+
 const tone = (n: number) => (n > 0 ? "text-up" : n < 0 ? "text-down" : "text-muted");
 
 function Side({ q, reverse }: { q: OptionQuote; reverse?: boolean }) {
@@ -28,9 +33,9 @@ function Side({ q, reverse }: { q: OptionQuote; reverse?: boolean }) {
     ["coi", fmtLakh(q.oi_change), tone(q.oi_change)],
     ["vol", fmtLakh(q.volume)],
     ["iv", q.iv.toFixed(1)],
-    ["delta", q.delta.toFixed(2)],
-    ["theta", q.theta.toFixed(1)],
-    ["vega", q.vega.toFixed(1)],
+    ["delta", greek(q.delta, 2), q.delta === null ? LOCKED : undefined],
+    ["theta", greek(q.theta, 1), q.theta === null ? LOCKED : undefined],
+    ["vega", greek(q.vega, 1), q.vega === null ? LOCKED : undefined],
     ["ltp", fmtPrice(q.ltp), "font-medium text-fg"],
     ["chg", fmtPct(q.change_pct), tone(q.change_pct)],
   ];
@@ -53,6 +58,8 @@ export function ChainView() {
   const [instruments, setInstruments] = useState<Instrument[]>([]);
   const [chain, setChain] = useState<OptionChain | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const showUpgrade = useUpgradeModal((s) => s.show);
+  const cap = chain?.access?.strikes_each_side_cap ?? null;
 
   useEffect(() => {
     api.instruments().then(setInstruments).catch((e) => setError(String(e)));
@@ -100,12 +107,16 @@ export function ChainView() {
         </select>
         <select
           value={strikes}
-          onChange={(e) => setStrikes(Number(e.target.value))}
+          onChange={(e) => {
+            const n = Number(e.target.value);
+            if (cap !== null && n > cap) showUpgrade("fullOptionChain");
+            setStrikes(n);
+          }}
           className="rounded border border-line bg-panel-2 px-2 py-1 text-sm"
         >
           {[5, 10, 15, 20, 30].map((n) => (
             <option key={n} value={n}>
-              ±{n} strikes
+              ±{n} strikes{cap !== null && n > cap ? " (Pro)" : ""}
             </option>
           ))}
         </select>
@@ -131,6 +142,17 @@ export function ChainView() {
       </div>
 
       {error && <p className="px-4 py-2 text-sm text-down">Could not load chain: {error}</p>}
+
+      {chain?.access?.greeks_hidden && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel-2 px-4 py-1.5 text-xs text-muted">
+          <span>
+            Free plan: ATM ± {cap} strikes, Greeks hidden.
+          </span>
+          <button type="button" onClick={() => showUpgrade("fullOptionChain")} className="font-semibold text-accent hover:underline">
+            Unlock all strikes + Greeks with Pro
+          </button>
+        </div>
+      )}
 
       {chain && (
         <div className="overflow-x-auto">

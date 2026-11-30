@@ -42,11 +42,12 @@ class OptionQuote(BaseModel):
     oi: int  # open interest in contracts (lots)
     oi_change: int
     iv: float  # annualised, percent (14.2 = 14.2%)
-    delta: float
-    gamma: float
-    theta: float  # ₹ per day per unit
-    vega: float  # ₹ per 1 vol point per unit
-    rho: float
+    # Greeks are None when hidden by tier gating (Free plan).
+    delta: float | None
+    gamma: float | None
+    theta: float | None  # ₹ per day per unit
+    vega: float | None  # ₹ per 1 vol point per unit
+    rho: float | None
     moneyness: Literal["ITM", "ATM", "OTM"]
 
 
@@ -54,6 +55,14 @@ class ChainRow(BaseModel):
     strike: float
     ce: OptionQuote
     pe: OptionQuote
+
+
+class ChainAccess(BaseModel):
+    """What tier gating did to this response, so the UI can show upgrade prompts."""
+
+    tier: str
+    strikes_each_side_cap: int | None
+    greeks_hidden: bool
 
 
 class OptionChain(BaseModel):
@@ -77,6 +86,7 @@ class OptionChain(BaseModel):
     timestamp: datetime
     total_strikes: int
     rows: list[ChainRow]
+    access: ChainAccess | None = None
 
 
 class PcrPoint(BaseModel):

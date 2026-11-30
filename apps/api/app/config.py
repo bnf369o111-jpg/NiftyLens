@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     mock_seed: int | None = 42
     risk_free_rate: float = 0.10
 
+    # Same value as apps/web AUTH_SECRET: verifies the HS256 session JWT.
+    auth_secret: str = ""
+
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.api_cors_origins.split(",") if o.strip()]
