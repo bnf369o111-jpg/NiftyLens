@@ -11,6 +11,7 @@ const ERRORS: Record<string, string> = {
   OAuthAccountNotLinked: "That email already has an account. Sign in with your password, then link this provider from Account.",
   AccessDenied: "Access was denied.",
   Configuration: "Sign-in is misconfigured on the server.",
+  EmailRequired: "That provider didn't share an email address, which NiftyLens needs. Allow email access for the app, or sign up with email instead.",
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {

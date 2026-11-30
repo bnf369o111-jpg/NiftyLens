@@ -64,6 +64,14 @@ export const { handlers, auth, signIn, signOut, unstable_update } = NextAuth({
   ],
   callbacks: {
     ...authConfig.callbacks,
+    // Every account must have an email. Providers that don't share one (e.g. X without email
+    // permission, or a GitHub user with no verified public email) are refused with a clear message.
+    signIn({ user, account }) {
+      if (account?.type === "oidc" || account?.type === "oauth") {
+        if (!user.email) return "/login?error=EmailRequired";
+      }
+      return true;
+    },
     async jwt({ token: jwtToken, user, trigger }) {
       const token = jwtToken as typeof jwtToken & AppClaims;
       if (user?.id) token.sub = user.id;
