@@ -73,6 +73,12 @@ model User {
   /// bcrypt/argon2 hash for credentials login; null for OAuth-only users
   passwordHash  String?   @map("password_hash")
   tier          Tier      @default(FREE)
+  /// When paid access lapses (current period end, plus webhook grace). Null on FREE/ADMIN.
+  tierExpiresAt DateTime? @map("tier_expires_at")
+  /// Optional details printed on GST invoices
+  billingName   String?   @map("billing_name")
+  billingGstin  String?   @map("billing_gstin")
+  billingState  String?   @map("billing_state")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
@@ -81,6 +87,7 @@ model User {
   subscriptions Subscription[]
   payments      Payment[]
   portfolios    SavedPortfolio[]
+  passwordResetTokens PasswordResetToken[]
 
   @@map("users")
 }
@@ -133,6 +140,21 @@ model VerificationToken {
   @@map("verification_tokens")
 }
 
+/// Password reset links. Only the SHA-256 hash of the emailed token is stored.
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expires   DateTime
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
+}
+
 // ---------------------------------------------------------------------------
 // Billing
 // ---------------------------------------------------------------------------
@@ -180,6 +202,20 @@ model Payment {
   taxablePaise      Int?            @map("taxable_paise")
   gstPaise          Int?            @map("gst_paise")
   gstRateBps        Int?            @default(1800) @map("gst_rate_bps")
+  /// GST split: CGST+SGST for intra-state supply, IGST otherwise (paise)
+  cgstPaise         Int             @default(0) @map("cgst_paise")
+  sgstPaise         Int             @default(0) @map("sgst_paise")
+  igstPaise         Int             @default(0) @map("igst_paise")
+  /// Sequential counter behind invoiceNumber (NL2627/000001)
+  invoiceSeq        Int             @default(autoincrement()) @map("invoice_seq")
+  /// Buyer snapshot at payment time, for the invoice
+  buyerName         String?         @map("buyer_name")
+  buyerEmail        String?         @map("buyer_email")
+  buyerGstin        String?         @map("buyer_gstin")
+  buyerState        String?         @map("buyer_state")
+  /// Service period this charge covers
+  periodStart       DateTime?       @map("period_start")
+  periodEnd         DateTime?       @map("period_end")
   currency          String          @default("INR")
   invoiceNumber     String?         @unique @map("invoice_number")
   paidAt            DateTime?       @map("paid_at")
@@ -193,6 +229,15 @@ model Payment {
   @@index([userId])
   @@index([subscriptionId])
   @@map("payments")
+}
+
+/// Razorpay webhook deliveries already processed (dedupe on X-Razorpay-Event-Id).
+model WebhookEvent {
+  id         String   @id
+  event      String
+  receivedAt DateTime @default(now()) @map("received_at")
+
+  @@map("webhook_events")
 }
 
 // ---------------------------------------------------------------------------
