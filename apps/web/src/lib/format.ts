@@ -24,3 +24,18 @@ export const fmtExpiry = (iso: string) =>
     year: "2-digit",
     timeZone: "Asia/Kolkata",
   });
+
+/** Signed compact rupees for P&L: +₹12.4K, −₹1.25L, ₹0 */
+export function fmtPnl(n: number, signed = true): string {
+  const a = Math.abs(n);
+  const sign = n > 0.004 && signed ? "+" : n < -0.004 ? "−" : "";
+  let body: string;
+  if (a >= 1e7) body = `${(a / 1e7).toFixed(2)}Cr`;
+  else if (a >= 1e5) body = `${(a / 1e5).toFixed(2)}L`;
+  else if (a >= 1e4) body = `${(a / 1e3).toFixed(1)}K`;
+  else body = int.format(Math.round(a));
+  return `${sign}₹${body}`;
+}
+
+/** Full-precision signed rupees: +₹12,345 */
+export const fmtPnlFull = (n: number) => `${n > 0.004 ? "+" : n < -0.004 ? "−" : ""}₹${int.format(Math.abs(Math.round(n)))}`;

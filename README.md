@@ -125,3 +125,22 @@ Free plan: `analyze` accepts up to 2 legs and no `what_if`; otherwise `403 PRO_R
 Tests: `cd apps/api && uv run pytest` (textbook reference values from Hull and Haug,
 put-call parity, finite-difference Greeks, IV round trips, closed-form strategy results, POP vs
 Monte Carlo).
+
+## Option Chain and Strategy Builder (Step 4)
+
+- **`/chain`** (`apps/web/src/components/chain/`): calls left, strikes centre, puts right with OI (bar scaled
+  to the side's max), Chg OI, Volume, IV, Delta, Theta, Vega, LTP and Chg %. ITM cells are shaded, the ATM
+  row is tinted, a spot marker sits between the strikes around spot and the max-pain strike is underlined.
+  Top bar: spot, futures (with basis), India VIX, PCR, max pain, ATM IV, lot size and DTE.
+  Prices stream over the API WebSocket (`useChainStream`), which the Next.js rewrite proxies; it falls back
+  to HTTP polling and keeps retrying the socket. Set `NEXT_PUBLIC_API_WS_URL` if the API is on another host.
+  Hover an LTP for **B / S** to send that contract to the Strategy Builder (tap targets are always visible on touch).
+- **`/strategy`** (`apps/web/src/components/strategy/`): templates, leg editor (B/S, expiry, strike, CE/PE,
+  lots, entry price; changing the contract re-prices the entry at its LTP), payoff chart (Recharts) with the
+  expiry curve split green/red at zero, the T+0 or target-date curve, breakeven markers, spot / target lines,
+  a ±1σ band and a hover tooltip; metrics (max profit / loss, reward:risk, POP, net debit/credit, breakevens,
+  P&L at target) and net Greeks. All numbers come from `POST /strategy/analyze`, re-run on every edit and
+  every 2 s so P&L follows the market. Legs live in a Zustand store persisted to `localStorage`.
+- **Gating**: Free shows ATM ± 5 strikes with Greeks locked, at most 2 legs (4-leg templates and a 3rd leg open
+  the Upgrade modal) and a blurred What-If panel. The API enforces the same limits.
+
