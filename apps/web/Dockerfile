@@ -16,6 +16,10 @@ RUN pnpm --filter web build
 FROM node:22-alpine AS run
 WORKDIR /app
 ENV NODE_ENV=production
+# Listen on all interfaces (Docker sets HOSTNAME to the container id otherwise).
+# PORT defaults to 3000; hosts such as Render inject their own.
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
 COPY --from=build /repo/apps/web/.next/standalone ./
 COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /repo/apps/web/prisma ./apps/web/prisma
