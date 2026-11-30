@@ -1,0 +1,87 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Creates the NiftyLens web app, the FastAPI service and a PostgreSQL database in Singapore
+# (closest Render region to India). Deploy: Render dashboard > New > Blueprint > pick this repo.
+# See DEPLOY.md for the full walkthrough and which values to fill in.
+
+databases:
+  - name: niftylens-db
+    databaseName: niftylens
+    user: niftylens
+    region: singapore
+    plan: free            # free expires after 30 days; switch to basic-256mb (~$6/mo) to keep data
+
+services:
+  # ---------------------------------------------------------------- FastAPI
+  - type: web
+    name: niftylens-api
+    runtime: docker
+    region: singapore
+    plan: free            # starter (~$7/mo) avoids the sleep-after-15-min cold start
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: ./apps/api
+    buildFilter:
+      paths: ["apps/api/**"]
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: niftylens-db, property: connectionString }
+      - fromGroup: niftylens-shared   # AUTH_SECRET, generated once and shared with the web app
+      - key: API_CORS_ORIGINS
+        value: https://niftylens-web.onrender.com
+      - key: MARKET_DATA_PROVIDER
+        value: mock
+      - key: MOCK_TICK_MS
+        value: "1000"
+      - key: MOCK_ALWAYS_OPEN
+        value: "true"
+      - key: MOCK_SEED
+        value: "42"
+      - key: RISK_FREE_RATE
+        value: "0.10"
+
+  # ---------------------------------------------------------------- Next.js
+  - type: web
+    name: niftylens-web
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./apps/web/Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    buildFilter:
+      paths: ["apps/web/**", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]
+    envVars:
+      - fromGroup: niftylens-shared
+      - key: DATABASE_URL
+        fromDatabase: { name: niftylens-db, property: connectionString }
+      # Read at BUILD time (Next.js bakes rewrites into the build). Free Render services can't
+      # receive private-network traffic, so this is the API's public URL. If Render gave the API
+      # a different URL, change it here and redeploy the web service.
+      - key: API_INTERNAL_URL
+        value: https://niftylens-api.onrender.com
+      - key: AUTH_URL
+        value: https://niftylens-web.onrender.com
+      - key: APP_URL
+        value: https://niftylens-web.onrender.com
+      - key: PAYMENTS_MODE
+        value: mock
+      # Optional: fill in the dashboard when ready. Blank = feature off / mock.
+      - { key: AUTH_GOOGLE_ID, sync: false }
+      - { key: AUTH_GOOGLE_SECRET, sync: false }
+      - { key: AUTH_GITHUB_ID, sync: false }
+      - { key: AUTH_GITHUB_SECRET, sync: false }
+      - { key: SMTP_HOST, sync: false }
+      - { key: SMTP_USER, sync: false }
+      - { key: SMTP_PASSWORD, sync: false }
+      - { key: EMAIL_FROM, sync: false }
+      - { key: RAZORPAY_KEY_ID, sync: false }
+      - { key: RAZORPAY_KEY_SECRET, sync: false }
+      - { key: RAZORPAY_WEBHOOK_SECRET, sync: false }
+      - { key: RAZORPAY_PLAN_ID_PRO_MONTHLY, sync: false }
+      - { key: RAZORPAY_PLAN_ID_PRO_ANNUAL, sync: false }
+
+envVarGroups:
+  - name: niftylens-shared
+    envVars:
+      - key: AUTH_SECRET
+        generateValue: true

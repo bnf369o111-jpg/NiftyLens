@@ -29,6 +29,8 @@ pnpm dev              # Next.js on http://localhost:3000
 
 Or run everything in containers: `docker compose up --build`.
 
+**Deploying:** see [DEPLOY.md](DEPLOY.md) (one-click Render Blueprint, `render.yaml`).
+
 Tests: `pnpm test:api` (pytest), `pnpm typecheck`, `pnpm lint`.
 
 ## Database
