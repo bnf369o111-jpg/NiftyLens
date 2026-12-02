@@ -3,6 +3,7 @@ import Link from "next/link";
 import { auth } from "@/auth";
 import { Providers } from "@/components/providers";
 import { UserMenu } from "@/components/UserMenu";
+import { BrokerHubButton } from "@/components/brokers/BrokerHubModal";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -25,7 +26,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/strategy" className="hover:text-fg">Strategy Builder</Link>
               <Link href="/pricing" className="hover:text-fg">Pricing</Link>
             </nav>
-            <UserMenu />
+            <div className="ml-auto flex shrink-0 items-center gap-3">
+              <BrokerHubButton />
+              <UserMenu />
+            </div>
           </header>
           <main>{children}</main>
         </Providers>

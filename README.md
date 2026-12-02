@@ -146,3 +146,46 @@ Monte Carlo).
 - **Gating**: Free shows ATM ± 5 strikes with Greeks locked, at most 2 legs (4-leg templates and a 3rd leg open
   the Upgrade modal) and a blurred What-If panel. The API enforces the same limits.
 
+
+## Read-only BYOK broker layer
+
+Users bring their own broker API keys for free live data. **Strictly read-only:** there is no
+order placement, modification or cancellation anywhere, by design.
+
+- **Interface:** `BrokerReadAdapter` (`apps/api/app/brokers/base.py`, TypeScript mirror in
+  `apps/web/src/lib/brokers/types.ts`): `connect`, `get_option_chain`, `subscribe_ticks`,
+  `get_open_positions`, `get_tradebook` (+ optional `estimate_margin`). Every adapter returns the
+  same normalized models; chains reuse `OptionChain`, with IV solved from LTP and Greeks from the
+  shared BSM engine.
+- **Adapters:** `upstox.py` (OAuth token exchange, REST chain/positions/trades, Market Data Feed
+  V3 protobuf WebSocket), `angelone.py` (TOTP login, scrip master + batched quotes, positions,
+  tradebook, margin calculator, SmartStream 2.0 binary WebSocket), `bhavcopy.py` (no broker:
+  NSE F&O UDiFF bhavcopy with editable BSM inputs, or the simulator if none is ingested).
+  ICICI Breeze is listed as "coming soon".
+- **Read-only enforcement:** adapters can only call `(method, path)` pairs on an explicit
+  allowlist (`ReadOnlyHttp`); tests fail if an order-like method, path or route appears.
+- **Credentials:** keys are encrypted in the browser (Web Crypto AES-256-GCM, non-extractable
+  key in IndexedDB, `lib/brokers/vault.ts`). The API uses them once for login and keeps only the
+  daily token, in memory, until 23:59 IST (`sessions.py`). MPIN/TOTP are never stored; logs are
+  scrubbed; validation errors never echo inputs. Several API workers need sticky sessions (or a
+  Redis store) because sessions are per process.
+- **UI:** Broker Hub modal (header "Connect broker" button, `components/brokers/BrokerHubModal.tsx`)
+  and the Upstox redirect page `/brokers/upstox/callback`.
+- **EOD data:** `uv run python -m app.brokers.bhavcopy --date 2026-12-01` caches one day's file in
+  `BHAVCOPY_DIR`.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/v1/brokers` | supported brokers and the fields each needs |
+| GET | `/api/v1/brokers/session` | current session (or FALLBACK: EOD / simulated) |
+| POST | `/api/v1/brokers/connect` | start a read-only session (signed-in users) |
+| DELETE | `/api/v1/brokers/session` | disconnect |
+| GET | `/api/v1/brokers/chain/{symbol}` | normalized chain; EOD mode takes `r`, `q`, `iv`, `spot` |
+| GET | `/api/v1/brokers/positions`, `/tradebook` | read-only portfolio sync |
+| WS | `/api/v1/ws/brokers/ticks?keys=` | unified live LTP stream |
+| POST | `/api/v1/strategy/heatmap` | Pro: BSM P&L heatmap (spot ±x% × DTE), IV shift, Trade Repair |
+
+New tables (`20261202120000_byok_strategies_paper_eod`): `saved_strategies`,
+`paper_accounts` (₹5,00,000 virtual capital), `paper_positions`, `paper_trades`,
+`eod_bhavcopy_files`, `eod_option_quotes`, `eod_underlying_metrics`. No table holds broker keys
+or tokens.

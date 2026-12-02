@@ -29,6 +29,8 @@ export interface OptionQuote {
   vega: number | null;
   rho: number | null;
   moneyness: Moneyness;
+  /** Broker instrument key ("NSE_FO|43885") for live ticks; absent on the simulator. */
+  instrument_key?: string | null;
 }
 
 export interface ChainRow {
