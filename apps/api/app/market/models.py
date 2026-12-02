@@ -49,6 +49,8 @@ class OptionQuote(BaseModel):
     vega: float | None  # ₹ per 1 vol point per unit
     rho: float | None
     moneyness: Literal["ITM", "ATM", "OTM"]
+    # Broker instrument key ("NSE_FO|43885") for live tick subscriptions; None for the mock.
+    instrument_key: str | None = None
 
 
 class ChainRow(BaseModel):

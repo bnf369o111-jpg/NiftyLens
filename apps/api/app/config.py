@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     mock_seed: int | None = 42
     risk_free_rate: float = 0.10
 
+    # Read-only BYOK broker layer. Where NSE F&O bhavcopy CSVs are cached for fallback mode.
+    bhavcopy_dir: str = "data/bhavcopy"
+
     # Same value as apps/web AUTH_SECRET: verifies the HS256 session JWT.
     auth_secret: str = ""
 

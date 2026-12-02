@@ -23,7 +23,7 @@ from app.market import calendar as cal
 from app.market.instruments import get_instrument
 from app.market.models import OptionChain
 from app.market.provider import MarketDataError, MarketDataProvider
-from app.quant import bsm, payoff
+from app.quant import bsm, heatmap, payoff
 from app.quant.iv import implied_vol
 from app.quant.strategies import TEMPLATES, Template, resolve
 
@@ -303,6 +303,47 @@ def _fin(x: float) -> float | None:
     return round(x, 2) if math.isfinite(x) else None
 
 
+PricedLeg = tuple[LegIn, float, float, float, float, int]  # leg, ltp, sigma, entry, t, lot
+
+
+def _price_legs(market: MarketDataProvider, symbol: str, legs_in: list[LegIn], now: datetime,
+                r: float, q: float, *, rate_overridden: bool,
+                ) -> tuple[OptionChain, list[payoff.Leg], list[PricedLeg]]:
+    """Value request legs off the live chain: entry defaults to LTP, IV to the chain's IV
+    (re-solved from LTP when the caller overrides the rate). Returns the nearest-expiry chain."""
+    chains: dict[date, OptionChain] = {}
+    for lg in legs_in:
+        if lg.expiry not in chains:
+            chains[lg.expiry] = _chain(market, symbol, lg.expiry)
+    near = chains[min(chains)]
+    spot = near.spot
+
+    legs: list[payoff.Leg] = []
+    rows_out = []
+    for lg in legs_in:
+        ch = chains[lg.expiry]
+        row = next((x for x in ch.rows if abs(x.strike - lg.strike) < 1e-6), None)
+        if row is None:
+            raise HTTPException(422,
+                                detail=f"{symbol} {lg.expiry} has no {lg.strike:g} strike")
+        quote = row.ce if lg.option_type == "CE" else row.pe
+        call = lg.option_type == "CE"
+        t = cal.year_fraction(lg.expiry, now)
+        if lg.iv is not None:
+            sigma = lg.iv / 100.0
+        elif not rate_overridden and quote.iv > 0:
+            sigma = quote.iv / 100.0
+        else:  # re-derive from LTP when the rate differs from the one the chain used
+            sigma = float(implied_vol(quote.ltp, spot, lg.strike, t, r, call, q))
+            if math.isnan(sigma):
+                sigma = quote.iv / 100.0
+        entry = quote.ltp if lg.entry_price is None else lg.entry_price
+        legs.append(payoff.Leg(call, lg.strike, 1 if lg.side == "BUY" else -1, lg.lots,
+                               ch.lot_size, entry, sigma, t))
+        rows_out.append((lg, quote.ltp, sigma, entry, t, ch.lot_size))
+    return near, legs, rows_out
+
+
 @router.post("/strategy/analyze", response_model=AnalyzeOut)
 async def analyze_strategy(body: AnalyzeIn, request: Request, user: OptionalUser):
     """Payoff, metrics and Greeks for a multi-leg strategy, valued off the live chain.
@@ -317,36 +358,9 @@ async def analyze_strategy(body: AnalyzeIn, request: Request, user: OptionalUser
     inst = get_instrument(body.symbol)
     q = inst.dividend_yield if inst else 0.0
 
-    chains: dict[date, OptionChain] = {}
-    for lg in body.legs:
-        if lg.expiry not in chains:
-            chains[lg.expiry] = _chain(market, body.symbol, lg.expiry)
-    near = chains[min(chains)]
+    near, legs, rows_out = _price_legs(market, body.symbol, body.legs, now, r, q,
+                                       rate_overridden=body.risk_free_rate is not None)
     spot = near.spot
-
-    legs: list[payoff.Leg] = []
-    rows_out = []
-    for lg in body.legs:
-        ch = chains[lg.expiry]
-        row = next((x for x in ch.rows if abs(x.strike - lg.strike) < 1e-6), None)
-        if row is None:
-            raise HTTPException(422,
-                                detail=f"{body.symbol} {lg.expiry} has no {lg.strike:g} strike")
-        quote = row.ce if lg.option_type == "CE" else row.pe
-        call = lg.option_type == "CE"
-        t = cal.year_fraction(lg.expiry, now)
-        if lg.iv is not None:
-            sigma = lg.iv / 100.0
-        elif body.risk_free_rate is None and quote.iv > 0:
-            sigma = quote.iv / 100.0
-        else:  # re-derive from LTP when the rate differs from the one the chain used
-            sigma = float(implied_vol(quote.ltp, spot, lg.strike, t, r, call, q))
-            if math.isnan(sigma):
-                sigma = quote.iv / 100.0
-        entry = quote.ltp if lg.entry_price is None else lg.entry_price
-        legs.append(payoff.Leg(call, lg.strike, 1 if lg.side == "BUY" else -1, lg.lots,
-                               ch.lot_size, entry, sigma, t))
-        rows_out.append((lg, quote.ltp, sigma, entry, t, ch.lot_size))
 
     wi = body.what_if
     if wi.target_datetime is not None:
@@ -395,3 +409,91 @@ async def analyze_strategy(body: AnalyzeIn, request: Request, user: OptionalUser
         access=StrategyAccess(tier=tier.value, max_legs=limits_for(tier).max_strategy_legs,
                               what_if=has_feature(tier, Feature.WHAT_IF_SLIDERS)),
     )
+
+
+# =========================================================================== P&L heatmap
+
+
+class HeatmapIn(BaseModel):
+    """Pro: spot x DTE P&L matrix. `adjustment_legs` turns on Trade Repair (before vs after)."""
+
+    symbol: str
+    legs: list[LegIn] = Field(min_length=1, max_length=50)
+    adjustment_legs: list[LegIn] = Field(default_factory=list, max_length=20)
+    spot_range_pct: float = Field(5.0, gt=0, le=30, description="Rows span -x%..+x% of spot")
+    spot_steps: int = Field(21, ge=3, le=81, description="Odd, so 0% is a row")
+    max_columns: int = Field(15, ge=2, le=60, description="DTE columns, now..expiry")
+    iv_shift: float = Field(0.0, ge=-50, le=100, description="Vol points added to every leg")
+    risk_free_rate: Pct | None = None
+
+    @model_validator(mode="after")
+    def _odd(self):
+        if self.spot_steps % 2 == 0:
+            raise ValueError("spot_steps must be odd so the grid has a 0% row")
+        return self
+
+
+class HeatmapGrid(BaseModel):
+    pnl: list[list[float]]  # [row = spot][col = DTE], ₹
+    min: float
+    max: float
+
+
+class HeatmapOut(BaseModel):
+    symbol: str
+    spot: float
+    lot_size: int
+    risk_free_rate: float
+    iv_shift: float
+    expiry: date  # nearest expiry: the last column
+    spot_pcts: list[float]  # Y axis, ascending
+    spots: list[float]
+    days_to_expiry: list[float]  # X axis, now..0
+    dates: list[date]  # calendar date of each column (IST)
+    grid: HeatmapGrid
+    adjusted: HeatmapGrid | None = None  # Trade Repair: position after the adjustment
+    improvement: HeatmapGrid | None = None  # adjusted - current
+
+
+def _grid(m: np.ndarray) -> HeatmapGrid:
+    return HeatmapGrid(pnl=np.round(m, 2).tolist(), min=round(float(m.min()), 2),
+                       max=round(float(m.max()), 2))
+
+
+@router.post("/strategy/heatmap", response_model=HeatmapOut)
+async def pnl_heatmap(body: HeatmapIn, request: Request, user: OptionalUser):
+    """BSM P&L heatmap (Pro, part of the What-If simulator): spot -x%..+x% vs days to expiry,
+    exact ₹ P&L per cell, with an optional IV shift and Trade Repair comparison."""
+    tier = user.effective_tier if user else Tier.FREE
+    if not has_feature(tier, Feature.WHAT_IF_SLIDERS):
+        raise pro_required_error(Feature.WHAT_IF_SLIDERS)
+
+    market = _provider(request)
+    now = cal.now_ist()
+    r = _r(body.risk_free_rate)
+    inst = get_instrument(body.symbol)
+    q = inst.dividend_yield if inst else 0.0
+    overridden = body.risk_free_rate is not None
+    near, legs, _ = _price_legs(market, body.symbol, body.legs, now, r, q,
+                                rate_overridden=overridden)
+    opts = {"spot_range_pct": body.spot_range_pct, "spot_steps": body.spot_steps,
+                "max_columns": body.max_columns, "iv_shift": body.iv_shift / 100.0}
+    try:
+        if body.adjustment_legs:
+            _, adj, _ = _price_legs(market, body.symbol, body.adjustment_legs, now, r, q,
+                                    rate_overridden=overridden)
+            rep = heatmap.trade_repair(legs, adj, near.spot, r, q, **opts)
+            hm, adjusted, improvement = rep.before, _grid(rep.after.pnl), _grid(rep.improvement)
+        else:
+            hm = heatmap.pnl_heatmap(legs, near.spot, r, q, **opts)
+            adjusted = improvement = None
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from None
+
+    dates = [(now + timedelta(days=float(d))).date() for d in hm.days_forward]
+    return HeatmapOut(
+        symbol=near.symbol, spot=near.spot, lot_size=near.lot_size, risk_free_rate=r * 100,
+        iv_shift=body.iv_shift, expiry=dates[-1],
+        spot_pcts=np.round(hm.spot_pcts, 4).tolist(), spots=np.round(hm.spots, 2).tolist(),
+        days_to_expiry=np.round(hm.days_to_expiry, 3).tolist(), dates=dates,
+        grid=_grid(hm.pnl), adjusted=adjusted, improvement=improvement)
