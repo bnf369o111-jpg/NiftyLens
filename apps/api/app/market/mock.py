@@ -156,6 +156,9 @@ class MockMarketDataProvider(MarketDataProvider):
     def _iv_curve(self, sim: _Sim, strikes: np.ndarray, fwd: float, t: float) -> np.ndarray:
         atm = self._atm_vol(sim, t)
         m = np.log(strikes / fwd) / (atm * math.sqrt(max(t, 2 / 365)))
+        # Flat wings past 3.5 standard deviations: an unbounded quadratic smile makes far-OTM
+        # premiums fall towards the money on short-dated expiries (a vertical-spread arbitrage).
+        m = np.clip(m, -3.5, 3.5)
         skew = -0.075 if sim.inst.kind == Kind.INDEX else -0.045
         iv = atm * (1.0 + skew * m + 0.028 * m * m)
         return np.clip(iv, 0.6 * atm, 3.0 * atm)
