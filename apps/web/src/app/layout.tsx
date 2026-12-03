@@ -16,12 +16,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en-IN">
       <body className="min-h-screen font-sans antialiased">
         <Providers session={session}>
-          <header className="flex h-12 items-center gap-4 border-b border-line bg-panel px-4 sm:gap-6">
-            <Link href="/" className="font-semibold tracking-tight">
+          <header className="flex h-12 items-center gap-4 overflow-hidden border-b border-line bg-panel px-4 sm:gap-6">
+            <Link href="/" className="shrink-0 font-semibold tracking-tight">
               Nifty<span className="text-accent">Lens</span>
             </Link>
-            <nav className="flex gap-4 text-sm text-muted">
+            <nav className="flex min-w-0 gap-4 overflow-x-auto whitespace-nowrap text-sm text-muted">
               <Link href="/chain" className="hover:text-fg">Option Chain</Link>
+              <Link href="/strategy" className="hover:text-fg">Strategy Builder</Link>
               <Link href="/pricing" className="hover:text-fg">Pricing</Link>
             </nav>
             <UserMenu />

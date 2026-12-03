@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import db
 from app.config import get_settings
 from app.market.factory import build_provider
-from app.routers import account, market
+from app.routers import account, market, strategy
 
 
 @asynccontextmanager
@@ -28,6 +28,7 @@ app.add_middleware(
 )
 app.include_router(market.router)
 app.include_router(account.router)
+app.include_router(strategy.router)
 
 
 @app.get("/health", tags=["meta"])
