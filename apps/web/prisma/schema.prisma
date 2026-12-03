@@ -82,12 +82,14 @@ model User {
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  accounts      Account[]
-  sessions      Session[]
-  subscriptions Subscription[]
-  payments      Payment[]
-  portfolios    SavedPortfolio[]
+  accounts            Account[]
+  sessions            Session[]
+  subscriptions       Subscription[]
+  payments            Payment[]
+  portfolios          SavedPortfolio[]
   passwordResetTokens PasswordResetToken[]
+  strategies          SavedStrategy[]
+  paperAccount        PaperAccount?
 
   @@map("users")
 }
@@ -280,4 +282,226 @@ model PortfolioLeg {
 
   @@index([portfolioId])
   @@map("portfolio_legs")
+}
+
+// ---------------------------------------------------------------------------
+// Saved strategies (Strategy Builder snapshots, imported tradebook groups)
+// ---------------------------------------------------------------------------
+// Broker API keys, secrets and session tokens are deliberately NOT modelled anywhere in this
+// schema. Keys stay encrypted in the user's browser (Web Crypto); daily broker tokens live only
+// in the API's memory and die at 23:59 IST.
+
+enum StrategySource {
+  BUILDER
+  TEMPLATE
+  TRADEBOOK_SYNC
+  CSV_IMPORT
+}
+
+model SavedStrategy {
+  id         String         @id @default(cuid())
+  userId     String         @map("user_id")
+  name       String
+  underlying String
+  /// Template id from the Strategy Builder (iron_condor, short_straddle, ...), if any
+  template   String?
+  source     StrategySource @default(BUILDER)
+  /// Leg snapshot: [{side, option_type, strike, expiry, lots, lot_size, entry_price, iv}]
+  /// (same shape as the /strategy/analyze request legs; iv in percent)
+  legs       Json
+  notes      String?
+  tags       String[]       @default([])
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paperPositions PaperPosition[]
+
+  @@index([userId])
+  @@index([userId, underlying])
+  @@map("saved_strategies")
+}
+
+// ---------------------------------------------------------------------------
+// Virtual paper trading (simulated fills only; nothing is ever sent to a broker)
+// ---------------------------------------------------------------------------
+
+enum PaperPositionStatus {
+  OPEN
+  CLOSED
+}
+
+/// Where a simulated fill price came from
+enum PriceSource {
+  LIVE_BYOK
+  DELAYED
+  EOD
+  SIMULATED
+}
+
+/// One virtual account per user, seeded with ₹5,00,000 of virtual margin.
+model PaperAccount {
+  id              String   @id @default(cuid())
+  userId          String   @unique @map("user_id")
+  startingCapital Decimal  @default(500000) @map("starting_capital") @db.Decimal(14, 2)
+  /// Free virtual cash after premiums paid/received and charges
+  cash            Decimal  @default(500000) @db.Decimal(14, 2)
+  /// Margin blocked by open short positions (SPAN + exposure estimate)
+  marginBlocked   Decimal  @default(0) @map("margin_blocked") @db.Decimal(14, 2)
+  realizedPnl     Decimal  @default(0) @map("realized_pnl") @db.Decimal(14, 2)
+  resetCount      Int      @default(0) @map("reset_count")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  positions PaperPosition[]
+
+  @@map("paper_accounts")
+}
+
+/// A forward-tested multi-leg strategy. Its legs' net quantity comes from its trades.
+model PaperPosition {
+  id            String              @id @default(cuid())
+  accountId     String              @map("account_id")
+  strategyId    String?             @map("strategy_id")
+  name          String
+  underlying    String
+  status        PaperPositionStatus @default(OPEN)
+  marginBlocked Decimal             @default(0) @map("margin_blocked") @db.Decimal(14, 2)
+  /// Set when the position closes; open MTM is computed live, not stored
+  realizedPnl   Decimal?            @map("realized_pnl") @db.Decimal(14, 2)
+  notes         String?
+  openedAt      DateTime            @default(now()) @map("opened_at")
+  closedAt      DateTime?           @map("closed_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  account  PaperAccount   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  strategy SavedStrategy? @relation(fields: [strategyId], references: [id], onDelete: SetNull)
+  trades   PaperTrade[]
+
+  @@index([accountId, status])
+  @@index([strategyId])
+  @@map("paper_positions")
+}
+
+/// One simulated fill. Adjustments and exits are just more trades on the same position.
+model PaperTrade {
+  id            String      @id @default(cuid())
+  positionId    String      @map("position_id")
+  side          LegSide
+  /// Null for futures
+  optionType    OptionType? @map("option_type")
+  strike        Decimal?    @db.Decimal(12, 2)
+  expiry        DateTime    @db.Date
+  lots          Int
+  lotSize       Int         @map("lot_size")
+  /// Fill price per unit
+  price         Decimal     @db.Decimal(12, 2)
+  /// Simulated brokerage + STT + exchange/SEBI charges + stamp duty + GST, ₹
+  charges       Decimal     @default(0) @db.Decimal(10, 2)
+  priceSource   PriceSource @map("price_source")
+  /// Broker instrument key the price came from (NSE_FO|43885), if live
+  instrumentKey String?     @map("instrument_key")
+  /// IV at fill, decimal (0.14 = 14%)
+  iv            Decimal?    @db.Decimal(8, 6)
+  executedAt    DateTime    @default(now()) @map("executed_at")
+
+  position PaperPosition @relation(fields: [positionId], references: [id], onDelete: Cascade)
+
+  @@index([positionId])
+  @@map("paper_trades")
+}
+
+// ---------------------------------------------------------------------------
+// EOD research: NSE F&O bhavcopy (ingested daily at 18:30 IST)
+// ---------------------------------------------------------------------------
+
+enum IngestStatus {
+  PENDING
+  OK
+  FAILED
+}
+
+enum OiBuildup {
+  LONG_BUILDUP
+  SHORT_BUILDUP
+  SHORT_COVERING
+  LONG_UNWINDING
+}
+
+/// One row per ingested bhavcopy file, so the cron is idempotent and failures are visible.
+model BhavcopyFile {
+  id         String       @id @default(cuid())
+  tradeDate  DateTime     @unique @map("trade_date") @db.Date
+  segment    String       @default("FO")
+  sourceUrl  String       @map("source_url")
+  sha256     String?
+  rowCount   Int          @default(0) @map("row_count")
+  status     IngestStatus @default(PENDING)
+  error      String?
+  ingestedAt DateTime     @default(now()) @map("ingested_at")
+
+  @@map("eod_bhavcopy_files")
+}
+
+/// Per-strike EOD option data, for IV smile/skew and OI buildup charts.
+/// OI and volume are in units (shares), as NSE publishes them.
+model EodOptionQuote {
+  id         BigInt     @id @default(autoincrement())
+  tradeDate  DateTime   @map("trade_date") @db.Date
+  symbol     String
+  expiry     DateTime   @db.Date
+  strike     Decimal    @db.Decimal(12, 2)
+  optionType OptionType @map("option_type")
+  close      Decimal    @db.Decimal(12, 2)
+  settle     Decimal    @db.Decimal(12, 2)
+  prevClose  Decimal?   @map("prev_close") @db.Decimal(12, 2)
+  underlying Decimal?   @db.Decimal(12, 2)
+  oi         BigInt
+  oiChange   BigInt     @map("oi_change")
+  volume     BigInt
+  lotSize    Int        @map("lot_size")
+  /// BSM IV solved from the close, decimal; null when no IV exists (e.g. below intrinsic)
+  iv         Decimal?   @db.Decimal(8, 6)
+  delta      Decimal?   @db.Decimal(8, 6)
+
+  @@unique([tradeDate, symbol, expiry, strike, optionType])
+  @@index([symbol, tradeDate])
+  @@map("eod_option_quotes")
+}
+
+/// Daily per-underlying volatility and OI metrics for the research terminal.
+model EodUnderlyingMetric {
+  id           String     @id @default(cuid())
+  tradeDate    DateTime   @map("trade_date") @db.Date
+  symbol       String
+  spot         Decimal    @db.Decimal(12, 2)
+  futuresNear  Decimal?   @map("futures_near") @db.Decimal(12, 2)
+  futuresNext  Decimal?   @map("futures_next") @db.Decimal(12, 2)
+  nearExpiry   DateTime   @map("near_expiry") @db.Date
+  nextExpiry   DateTime?  @map("next_expiry") @db.Date
+  /// ATM IV, decimal. near vs next gives the term structure.
+  atmIvNear    Decimal?   @map("atm_iv_near") @db.Decimal(8, 6)
+  atmIvNext    Decimal?   @map("atm_iv_next") @db.Decimal(8, 6)
+  /// 0-100 over the trailing 252 sessions of atm_iv_near
+  ivRank       Decimal?   @map("iv_rank") @db.Decimal(6, 2)
+  ivPercentile Decimal?   @map("iv_percentile") @db.Decimal(6, 2)
+  /// 25-delta put IV minus 25-delta call IV (near expiry), decimal
+  skew25d      Decimal?   @map("skew_25d") @db.Decimal(8, 6)
+  pcrOi        Decimal?   @map("pcr_oi") @db.Decimal(8, 4)
+  pcrVolume    Decimal?   @map("pcr_volume") @db.Decimal(8, 4)
+  maxPain      Decimal?   @map("max_pain") @db.Decimal(12, 2)
+  totalCeOi    BigInt     @default(0) @map("total_ce_oi")
+  totalPeOi    BigInt     @default(0) @map("total_pe_oi")
+  ceOiChange   BigInt     @default(0) @map("ce_oi_change")
+  peOiChange   BigInt     @default(0) @map("pe_oi_change")
+  futOi        BigInt?    @map("fut_oi")
+  futOiChange  BigInt?    @map("fut_oi_change")
+  /// Futures price change vs OI change classification
+  buildup      OiBuildup?
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@unique([symbol, tradeDate])
+  @@index([tradeDate])
+  @@map("eod_underlying_metrics")
 }
