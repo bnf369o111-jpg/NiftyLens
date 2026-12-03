@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,11 +28,12 @@ class Settings(BaseSettings):
 
     @property
     def sqlalchemy_url(self) -> str:
-        # Prisma-style URLs carry ?schema=public which psycopg does not understand.
-        url = self.database_url.split("?")[0]
-        if url.startswith("postgresql://"):
-            url = "postgresql+psycopg://" + url[len("postgresql://") :]
-        return url
+        # Prisma-style URLs carry ?schema=public which psycopg does not understand; drop it but
+        # keep libpq options such as ?host=/cloudsql/<instance> (Cloud SQL unix socket).
+        parts = urlsplit(self.database_url)
+        query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if k != "schema"])
+        scheme = "postgresql+psycopg" if parts.scheme in ("postgresql", "postgres") else parts.scheme
+        return urlunsplit((scheme, parts.netloc, parts.path, query, parts.fragment))
 
 
 @lru_cache

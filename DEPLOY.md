@@ -85,6 +85,11 @@ provider: Resend, Brevo, Zoho, Gmail app password). Port 587 with STARTTLS is th
 - A custom domain can be added under each service's **Settings > Custom Domains**. Update
   `AUTH_URL`, `APP_URL`, `API_CORS_ORIGINS` and the OAuth callback URLs to match.
 
+## Google Cloud
+
+See [deploy/gcp/README.md](deploy/gcp/README.md): one script (`deploy/gcp/deploy.sh`) sets up
+Cloud Run, Cloud SQL and Secret Manager and deploys from your checkout.
+
 ## Other hosts
 
 Both apps are plain Docker images (`apps/web/Dockerfile` with the repo root as context,
