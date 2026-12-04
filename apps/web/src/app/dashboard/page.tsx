@@ -11,6 +11,7 @@ const MODULES: { title: string; desc: string; href: string | null; feature?: Fea
   { title: "Option Chain", desc: "CE / strike / PE with OI, IV and Greeks", href: "/chain" },
   { title: "Strategy Builder", desc: "Multi-leg payoff, breakevens, POP", href: "/strategy" },
   { title: "What-If Simulator", desc: "Spot, date and IV sliders", href: "/strategy", feature: "whatIfSliders" },
+  { title: "Greeks Visualizer", desc: "Offline BSM sandbox: payoff, Greeks, P&L matrix", href: "/visualizer" },
   { title: "OI & Sentiment", desc: "OI buildup, intraday PCR, max pain", href: null, feature: "oiAnalytics" },
   { title: "Volatility", desc: "IV smile / skew, IV Rank, IV Percentile", href: null, feature: "volatilityAnalytics" },
   { title: "Draft Portfolios", desc: "Paper-trade strategies with live MTM", href: null },
