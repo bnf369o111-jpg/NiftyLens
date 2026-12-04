@@ -27,6 +27,8 @@ REPO="${REPO:-niftylens}"                       # Artifact Registry repository
 RUN_SA_NAME="${RUN_SA_NAME:-niftylens-run}"
 BUILD_SA_NAME="${BUILD_SA_NAME:-niftylens-build}"
 WEB_ENV_FILE="${WEB_ENV_FILE:-deploy/gcp/web.env}"
+# Cloud Build region. "global" works on new projects, whose regional build quota is often zero.
+BUILD_REGION="${BUILD_REGION:-global}"
 DRY_RUN="${DRY_RUN:-0}"
 
 log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -34,6 +36,17 @@ die() { printf '\033[1;31mError: %s\033[0m\n' "$*" >&2; exit 1; }
 # Mutating commands go through run so DRY_RUN=1 only prints them.
 run() {
   if [[ "$DRY_RUN" == 1 ]]; then { printf '[dry-run]'; printf ' %q' "$@"; echo; } >&2; else "$@"; fi
+}
+# Retry a mutating command: new APIs and service accounts take a few minutes to propagate.
+retry() {
+  local i
+  for i in 1 2 3 4 5 6; do
+    if run "$@"; then return 0; fi
+    [[ "$DRY_RUN" == 1 || $i == 6 ]] && break
+    echo "  ...not ready yet (attempt $i/6), retrying in 30 s" >&2
+    sleep 30
+  done
+  die "command kept failing: $*"
 }
 # Read-only existence checks; in a dry run everything is treated as missing.
 exists() { [[ "$DRY_RUN" != 1 ]] && "$@" >/dev/null 2>&1; }
@@ -66,10 +79,27 @@ log "Enabling Google Cloud APIs (first run takes a minute or two)"
 run gcloud services enable run.googleapis.com sqladmin.googleapis.com cloudbuild.googleapis.com \
   artifactregistry.googleapis.com secretmanager.googleapis.com iam.googleapis.com "${G[@]}"
 
+# A freshly enabled API can answer SERVICE_DISABLED for a few minutes. Wait until each one responds.
+wait_for_api() { # label command...
+  local label="$1" i; shift
+  [[ "$DRY_RUN" == 1 ]] && return 0
+  for i in $(seq 1 20); do
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    [[ $i == 1 ]] && echo "  waiting for the $label API to become ready (can take a few minutes)..."
+    sleep 15
+  done
+  die "the $label API is still not ready after 5 minutes; wait a little and re-run this script"
+}
+wait_for_api "Artifact Registry" gcloud artifacts repositories list --location "$REGION" "${G[@]}"
+wait_for_api "Secret Manager" gcloud secrets list --limit 1 "${G[@]}"
+wait_for_api "Cloud SQL Admin" gcloud sql instances list --limit 1 "${G[@]}"
+wait_for_api "Cloud Run" gcloud run services list --region "$REGION" --limit 1 "${G[@]}"
+wait_for_api "IAM" gcloud iam service-accounts list --limit 1 "${G[@]}"
+
 # --------------------------------------------------------------------------- Registry
 if ! exists gcloud artifacts repositories describe "$REPO" --location "$REGION" "${G[@]}"; then
   log "Creating Artifact Registry repository $REPO"
-  run gcloud artifacts repositories create "$REPO" --repository-format docker \
+  retry gcloud artifacts repositories create "$REPO" --repository-format docker \
     --location "$REGION" --description "NiftyLens images" "${G[@]}"
 fi
 
@@ -85,7 +115,7 @@ ensure_sa() { # name email display-name
 grant() { # email role...
   local sa="$1"; shift
   for role in "$@"; do
-    run gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$sa" \
+    retry gcloud projects add-iam-policy-binding "$PROJECT_ID" --member "serviceAccount:$sa" \
       --role "$role" --condition None "${G[@]}" >/dev/null
   done
 }
@@ -172,7 +202,7 @@ for k in "${!WEB_ENV[@]}"; do yaml_kv "$k" "${WEB_ENV[$k]}"; done
 
 # --------------------------------------------------------------------------- API
 build() { # source-dir dockerfile image api-url
-  run gcloud builds submit "$1" --config deploy/gcp/cloudbuild.yaml --region "$REGION" \
+  run gcloud builds submit "$1" --config deploy/gcp/cloudbuild.yaml --region "$BUILD_REGION" \
     --service-account "projects/$PROJECT_ID/serviceAccounts/$BUILD_SA" \
     --substitutions "_DOCKERFILE=$2,_IMAGE=$3,_API_INTERNAL_URL=$4" "${G[@]}"
 }
