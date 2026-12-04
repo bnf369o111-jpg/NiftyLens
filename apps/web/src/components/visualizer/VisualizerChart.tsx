@@ -6,6 +6,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
@@ -78,11 +79,14 @@ interface Props {
   simSpot: number;
   breakevens: number[];
   simLabel: string;
+  /** Centre and size of one standard deviation for the ±1σ / ±2σ bands (0 hides them). */
+  sdCenter: number;
+  sd: number;
   height?: number;
 }
 
 /** Expiration payoff (solid, green/red split at zero) and the simulated T+N curve (dashed). */
-export const VisualizerChart = memo(function VisualizerChart({ curve, initialSpot, simSpot, breakevens, simLabel, height = 360 }: Props) {
+export const VisualizerChart = memo(function VisualizerChart({ curve, initialSpot, simSpot, breakevens, simLabel, sdCenter, sd, height = 360 }: Props) {
   const uid = useId().replace(/:/g, "");
   if (!curve.length) return null;
 
@@ -137,13 +141,35 @@ export const VisualizerChart = memo(function VisualizerChart({ curve, initialSpo
             axisLine={false}
             width={60}
           />
-          <ReferenceLine y={0} stroke={C.zero} />
+          {sd > 0 &&
+            ([2, 1] as const).map((k) => {
+              const a = Math.max(sdCenter - k * sd, xDomain[0]);
+              const b = Math.min(sdCenter + k * sd, xDomain[1]);
+              return b > a ? (
+                <ReferenceArea
+                  key={k}
+                  x1={a}
+                  x2={b}
+                  fill={C.sim}
+                  fillOpacity={k === 1 ? 0.09 : 0.06}
+                  ifOverflow="hidden"
+                  label={{
+                    value: k === 1 ? "±1σ · 68%" : "±2σ · 95%",
+                    position: k === 1 ? "insideTopRight" : "insideTopLeft",
+                    fill: "#9db8f5",
+                    fontSize: 9,
+                    offset: k === 1 ? 6 : 6,
+                  }}
+                />
+              ) : null;
+            })}
+          <ReferenceLine y={0} stroke={C.zero} strokeWidth={1.25} />
           <Area
             type="linear"
             dataKey="expiry"
             baseValue={0}
             stroke={`url(#${uid}-stroke)`}
-            strokeWidth={2}
+            strokeWidth={2.5}
             fill={`url(#${uid}-fill)`}
             isAnimationActive={false}
             activeDot={{ r: 4, stroke: "#0b0e14", strokeWidth: 2, fill: "#e6ebf5" }}
@@ -165,6 +191,7 @@ export const VisualizerChart = memo(function VisualizerChart({ curve, initialSpo
             <ReferenceLine
               x={simSpot}
               stroke={C.spot}
+              strokeWidth={1.5}
               strokeDasharray="4 3"
               label={{ value: `${moved ? "Sim spot" : "Spot"} ${fmtInt(simSpot)}`, position: "top", fill: C.spot, fontSize: 10 }}
             />
@@ -174,10 +201,10 @@ export const VisualizerChart = memo(function VisualizerChart({ curve, initialSpo
               key={b}
               x={b}
               y={0}
-              r={4}
+              r={5}
               fill="#0b0e14"
               stroke="#e6ebf5"
-              strokeWidth={2}
+              strokeWidth={2.5}
               label={{ value: `BE ${fmtInt(b)}`, position: i % 2 ? "top" : "bottom", fill: "#e6ebf5", fontSize: 10, offset: 8 }}
             />
           ))}

@@ -8,7 +8,7 @@ export async function UserMenu() {
     return (
       <div className="ml-auto flex items-center gap-3 text-sm">
         <Link href="/login" className="text-muted hover:text-fg">Sign in</Link>
-        <Link href="/signup" className="rounded-md bg-accent px-3 py-1 font-medium text-white hover:opacity-90">Sign up free</Link>
+        <Link href="/signup" className="rounded-md border border-accent/50 px-2.5 py-0.5 text-xs font-medium text-accent hover:bg-accent/10">Sign up free</Link>
       </div>
     );
   }
