@@ -24,6 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <nav className="flex min-w-0 gap-4 overflow-x-auto whitespace-nowrap text-sm text-muted">
               <Link href="/chain" className="hover:text-fg">Option Chain</Link>
               <Link href="/strategy" className="hover:text-fg">Strategy Builder</Link>
+              <Link href="/visualizer" className="hover:text-fg">Greeks Visualizer</Link>
               <Link href="/pricing" className="hover:text-fg">Pricing</Link>
             </nav>
             <div className="ml-auto flex shrink-0 items-center gap-3">
