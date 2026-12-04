@@ -375,10 +375,10 @@ export function BrokerHubButton() {
   return (
     <button
       onClick={show}
-      className="flex shrink-0 items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs font-medium text-muted hover:border-accent/60 hover:text-fg"
+      className="flex shrink-0 items-center gap-1.5 rounded-md border border-transparent px-1.5 py-1 text-xs font-normal text-muted hover:border-line hover:text-fg"
       aria-label={live ? `Broker Hub: connected to ${BROKER_NAMES[status!.broker]}` : "Broker Hub: no broker connected"}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-up" : "bg-amber-400"}`} />
+      <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-up" : "bg-muted/60"}`} />
       <span className="hidden sm:inline">{live ? BROKER_NAMES[status!.broker] : "Connect broker"}</span>
       <span className="sm:hidden">Broker</span>
     </button>

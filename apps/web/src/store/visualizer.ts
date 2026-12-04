@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { buildPreset, type Leg, type PresetId } from "@/lib/options/portfolio";
+import { buildPreset, PRESETS, type Leg, type PresetId } from "@/lib/options/portfolio";
+import type { SharedSetup } from "@/lib/options/share";
 
 /** Sandbox defaults per underlying. Lot sizes follow the NSE/BSE contract specs used across the app. */
 export const UNDERLYINGS = {
@@ -41,6 +42,8 @@ interface VisualizerState {
   newDte: number;
   newIvPct: number;
   legs: Leg[];
+  /** Preset the legs came from (names the share card); null once legs are edited by hand. */
+  presetId: PresetId | null;
   sim: SimState;
   setUnderlying: (u: UnderlyingId) => void;
   setInputs: (patch: Partial<Pick<VisualizerState, "spot" | "ratePct" | "multiplier" | "step" | "newDte" | "newIvPct">>) => void;
@@ -52,6 +55,8 @@ interface VisualizerState {
   clearLegs: () => void;
   setSim: (patch: Partial<SimState>) => void;
   resetSim: () => void;
+  /** Replace the whole setup with one decoded from a share link. */
+  loadShared: (s: SharedSetup) => void;
 }
 
 const initial = UNDERLYINGS.NIFTY;
@@ -69,6 +74,7 @@ export const useVisualizerStore = create<VisualizerState>()(
       newDte: 14,
       newIvPct: initial.iv,
       legs: presetLegs("iron_condor", initial.spot, initial.step, 14, initial.iv),
+      presetId: "iron_condor",
       sim: DEFAULT_SIM,
 
       setUnderlying: (u) => {
@@ -87,26 +93,39 @@ export const useVisualizerStore = create<VisualizerState>()(
         }),
       applyPreset: (id) => {
         const s = get();
-        set({ legs: presetLegs(id, s.spot, s.step, s.newDte, s.newIvPct), sim: DEFAULT_SIM });
+        set({ legs: presetLegs(id, s.spot, s.step, s.newDte, s.newIvPct), presetId: id, sim: DEFAULT_SIM });
       },
       addLeg: () => {
         const s = get();
         const atm = Math.round(s.spot / s.step) * s.step;
-        set({ legs: [...s.legs, withId({ enabled: true, action: "BUY", type: "CALL", strike: atm, lots: 1, dte: s.newDte, iv: s.newIvPct / 100, premium: null })] });
+        set({ legs: [...s.legs, withId({ enabled: true, action: "BUY", type: "CALL", strike: atm, lots: 1, dte: s.newDte, iv: s.newIvPct / 100, premium: null })], presetId: null });
       },
-      updateLeg: (id, patch) => set((s) => ({ legs: s.legs.map((l) => (l.id === id ? { ...l, ...patch } : l)) })),
+      updateLeg: (id, patch) => set((s) => ({ legs: s.legs.map((l) => (l.id === id ? { ...l, ...patch } : l)), presetId: null })),
       duplicateLeg: (id) =>
         set((s) => {
           const i = s.legs.findIndex((l) => l.id === id);
           if (i < 0) return s;
           const legs = [...s.legs];
           legs.splice(i + 1, 0, { ...s.legs[i], id: newId() });
-          return { legs };
+          return { legs, presetId: null };
         }),
-      removeLeg: (id) => set((s) => ({ legs: s.legs.filter((l) => l.id !== id) })),
-      clearLegs: () => set({ legs: [], sim: DEFAULT_SIM }),
+      removeLeg: (id) => set((s) => ({ legs: s.legs.filter((l) => l.id !== id), presetId: null })),
+      clearLegs: () => set({ legs: [], presetId: null, sim: DEFAULT_SIM }),
       setSim: (patch) => set((s) => ({ sim: { ...s.sim, ...patch } })),
       resetSim: () => set({ sim: DEFAULT_SIM }),
+      loadShared: (sh) =>
+        set({
+          underlying: sh.underlying in UNDERLYINGS ? (sh.underlying as UnderlyingId) : "CUSTOM",
+          spot: sh.spot,
+          ratePct: sh.ratePct,
+          multiplier: sh.multiplier,
+          step: sh.step,
+          newDte: sh.newDte,
+          newIvPct: sh.newIvPct,
+          legs: sh.legs.map(withId),
+          presetId: PRESETS.find((p) => p.id === sh.preset)?.id ?? null,
+          sim: DEFAULT_SIM,
+        }),
     }),
     {
       name: "niftylens-visualizer",
@@ -123,6 +142,7 @@ export const useVisualizerStore = create<VisualizerState>()(
         newDte: s.newDte,
         newIvPct: s.newIvPct,
         legs: s.legs,
+        presetId: s.presetId,
       }),
     },
   ),
