@@ -59,6 +59,22 @@ Until SMTP is set, verification and password-reset links are printed in the web 
 gcloud run services logs read niftylens-web --region asia-south1
 ```
 
+## Your own domain
+
+Cloud Run's simple domain mapping isn't offered in `asia-south1`, so `domain.sh` puts Google's
+global HTTPS load balancer in front of the web service. You get a free managed SSL certificate,
+`www` redirected to the bare domain and `http` redirected to `https`. The live-chain WebSocket and
+login cookies pass straight through. It costs about $18 a month.
+
+```bash
+./deploy/gcp/domain.sh nifty-lens.com
+```
+
+It prints an IP address. At your domain registrar, add two **A** records: `@` and `www`, both pointing
+to that IP. Remove any other A, AAAA or CNAME records for `@` and `www`. The certificate becomes
+ACTIVE 15 to 60 minutes after DNS updates, sometimes a few hours, and then `https://nifty-lens.com`
+works. `deploy.sh` detects the domain on later runs and keeps `AUTH_URL`/`APP_URL` pointing at it.
+
 ## Cost
 
 Roughly, at low traffic:
@@ -77,6 +93,15 @@ gcloud run services delete niftylens-web niftylens-api --region asia-south1
 gcloud sql instances delete niftylens-db          # deletes all data
 gcloud secrets list --filter='name~niftylens' --format='value(name)' | xargs -n1 gcloud secrets delete --quiet
 gcloud artifacts repositories delete niftylens --location asia-south1
+# only if you ran domain.sh:
+gcloud compute forwarding-rules delete niftylens-https niftylens-http --global
+gcloud compute target-https-proxies delete niftylens-https-proxy --global
+gcloud compute target-http-proxies delete niftylens-http-proxy --global
+gcloud compute url-maps delete niftylens-urlmap niftylens-http-redirect --global
+gcloud compute ssl-certificates delete niftylens-cert --global
+gcloud compute backend-services delete niftylens-web-backend --global
+gcloud compute network-endpoint-groups delete niftylens-web-neg --region asia-south1
+gcloud compute addresses delete niftylens-ip --global
 ```
 
 ## Notes
@@ -85,5 +110,3 @@ gcloud artifacts repositories delete niftylens --location asia-south1
   `--max-instances` in `deploy.sh` once a live market data provider is plugged in.
 - `API_INTERNAL_URL` is baked into the web image at build time (Next.js rewrites), so the script
   builds the web image after it knows the API's URL.
-- A custom domain can be mapped in Cloud Run (or behind a load balancer). After that, set
-  `AUTH_URL` and `APP_URL` in `web.env` and add the domain to the OAuth callback URLs.

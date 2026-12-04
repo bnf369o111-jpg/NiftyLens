@@ -71,6 +71,14 @@ SQL_CONN="$PROJECT_ID:$REGION:$DB_INSTANCE"
 # Cloud Run's deterministic URLs, known before the first deploy.
 API_URL="https://$API_SERVICE-$PROJECT_NUMBER.$REGION.run.app"
 WEB_URL="https://$WEB_SERVICE-$PROJECT_NUMBER.$REGION.run.app"
+# Custom domain set up by deploy/gcp/domain.sh: picked up from its certificate automatically.
+DOMAIN="${DOMAIN:-}"
+if [[ -z "$DOMAIN" && "$DRY_RUN" != 1 ]]; then
+  DOMAIN="$(gcloud compute ssl-certificates describe niftylens-cert --global --project "$PROJECT_ID" \
+    --format='value(managed.domains[0])' 2>/dev/null || true)"
+fi
+PUBLIC_URL="${DOMAIN:+https://$DOMAIN}"
+PUBLIC_URL="${PUBLIC_URL:-$WEB_URL}"
 
 log "Project $PROJECT_ID ($PROJECT_NUMBER), region $REGION, image tag $TAG"
 
@@ -177,7 +185,7 @@ WEB_ENV_YAML="$(mktemp)"
 trap 'rm -f "$WEB_ENV_YAML"' EXIT
 yaml_kv() { local v="${2//\\/\\\\}"; v="${v//\"/\\\"}"; printf '%s: "%s"\n' "$1" "$v" >>"$WEB_ENV_YAML"; }
 declare -A WEB_ENV=(
-  [API_INTERNAL_URL]="$API_URL" [AUTH_URL]="$WEB_URL" [APP_URL]="$WEB_URL" [PAYMENTS_MODE]="mock"
+  [API_INTERNAL_URL]="$API_URL" [AUTH_URL]="$PUBLIC_URL" [APP_URL]="$PUBLIC_URL" [PAYMENTS_MODE]="mock"
 )
 WEB_SECRETS="DATABASE_URL=niftylens-database-url:latest,AUTH_SECRET=niftylens-auth-secret:latest"
 if [[ -f "$WEB_ENV_FILE" ]]; then
@@ -216,7 +224,7 @@ run gcloud run deploy "$API_SERVICE" --image "$REGISTRY/api:$TAG" --region "$REG
   --service-account "$RUN_SA" --allow-unauthenticated \
   --add-cloudsql-instances "$SQL_CONN" \
   --set-secrets "DATABASE_URL=niftylens-database-url:latest,AUTH_SECRET=niftylens-auth-secret:latest" \
-  --set-env-vars "^@^API_CORS_ORIGINS=$WEB_URL@MARKET_DATA_PROVIDER=mock@MOCK_TICK_MS=1000@MOCK_ALWAYS_OPEN=true@MOCK_SEED=42@RISK_FREE_RATE=0.10" \
+  --set-env-vars "^@^API_CORS_ORIGINS=$PUBLIC_URL,$WEB_URL@MARKET_DATA_PROVIDER=mock@MOCK_TICK_MS=1000@MOCK_ALWAYS_OPEN=true@MOCK_SEED=42@RISK_FREE_RATE=0.10" \
   --cpu 1 --memory 1Gi --min-instances 0 --max-instances 1 --timeout 3600 "${G[@]}"
 
 # --------------------------------------------------------------------------- Web
@@ -234,14 +242,14 @@ run gcloud run deploy "$WEB_SERVICE" --image "$REGISTRY/web:$TAG" --region "$REG
 cat <<EOF
 
 $(printf '\033[1;32m')NiftyLens is deployed.$(printf '\033[0m')
-  App:  $WEB_URL
+  App:  $PUBLIC_URL
   API:  $API_URL/health
 
 OAuth callback URLs to register (only if you add Google/GitHub login in $WEB_ENV_FILE):
-  $WEB_URL/api/auth/callback/google
-  $WEB_URL/api/auth/callback/github
+  $PUBLIC_URL/api/auth/callback/google
+  $PUBLIC_URL/api/auth/callback/github
 Razorpay webhook URL (only with PAYMENTS_MODE=razorpay):
-  $WEB_URL/api/billing/webhook
+  $PUBLIC_URL/api/billing/webhook
 Logs (verification emails are printed here until SMTP is set):
   gcloud run services logs read $WEB_SERVICE --region $REGION --project $PROJECT_ID
 EOF
