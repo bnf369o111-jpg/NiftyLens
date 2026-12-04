@@ -27,6 +27,8 @@ REPO="${REPO:-niftylens}"                       # Artifact Registry repository
 RUN_SA_NAME="${RUN_SA_NAME:-niftylens-run}"
 BUILD_SA_NAME="${BUILD_SA_NAME:-niftylens-build}"
 WEB_ENV_FILE="${WEB_ENV_FILE:-deploy/gcp/web.env}"
+# Cloud Build region. "global" works on new projects, whose regional build quota is often zero.
+BUILD_REGION="${BUILD_REGION:-global}"
 DRY_RUN="${DRY_RUN:-0}"
 
 log() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
@@ -200,7 +202,7 @@ for k in "${!WEB_ENV[@]}"; do yaml_kv "$k" "${WEB_ENV[$k]}"; done
 
 # --------------------------------------------------------------------------- API
 build() { # source-dir dockerfile image api-url
-  run gcloud builds submit "$1" --config deploy/gcp/cloudbuild.yaml --region "$REGION" \
+  run gcloud builds submit "$1" --config deploy/gcp/cloudbuild.yaml --region "$BUILD_REGION" \
     --service-account "projects/$PROJECT_ID/serviceAccounts/$BUILD_SA" \
     --substitutions "_DOCKERFILE=$2,_IMAGE=$3,_API_INTERNAL_URL=$4" "${G[@]}"
 }

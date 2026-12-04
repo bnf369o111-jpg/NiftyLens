@@ -41,7 +41,7 @@ To deploy new code later: `cd NiftyLens && git pull && ./deploy/gcp/deploy.sh`.
 To see what it would do without changing anything: `DRY_RUN=1 ./deploy/gcp/deploy.sh`.
 
 Settings you can override with environment variables: `PROJECT_ID`, `REGION`, `DB_TIER`,
-`DB_INSTANCE`, `API_SERVICE`, `WEB_SERVICE`, `WEB_ENV_FILE`.
+`DB_INSTANCE`, `BUILD_REGION` (default `global`), `API_SERVICE`, `WEB_SERVICE`, `WEB_ENV_FILE`.
 
 ## Optional: login providers, email, Razorpay
 
